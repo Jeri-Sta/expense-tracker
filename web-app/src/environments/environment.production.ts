@@ -2,5 +2,5 @@ export const environment = {
   production: true,
   apiUrl: 'http://192.168.1.8:3000/api',
   appName: 'Personal Expense Tracker',
-  version: '2.8.0',
+  version: '3.0.0',
 };

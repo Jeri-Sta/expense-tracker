@@ -1,6 +1,22 @@
 ## [Em Desenvolvimento]
 
 ### ✨ Novas Funcionalidades
+- Adicione novas funcionalidades aqui
+
+### 🔧 Melhorias
+- Adicione melhorias e otimizações aqui
+
+### 🐛 Correções
+- Adicione correções de bugs aqui
+
+### 📦 Atualizações de Dependências
+- Adicione atualizações de dependências aqui
+
+---
+
+## [3.0.0] - 2026-12-15
+
+### ✨ Novas Funcionalidades
 - Nova tela de Faturas do Cartão focada no valor total mensal, com filtros por mês de vencimento e cartão.
 - Lançamento de compras em lote na fatura: informa a fatura inicial, o valor total e o número de parcelas, somando automaticamente nas faturas seguintes (1x para compras à vista).
 - Edição manual do valor total da fatura e controle de status (marcar como paga/reabrir).
@@ -12,10 +28,9 @@
 - Removida a funcionalidade de assinaturas (backend, frontend, scheduler e schema).
 
 ### 🐛 Correções
-- Adicione correções de bugs aqui
+
 
 ### 📦 Atualizações de Dependências
-- Adicione atualizações de dependências aqui
 
 ---
 

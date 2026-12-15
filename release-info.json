@@ -1,8 +1,8 @@
 {
-  "oldVersion": "2.7.0",
-  "newVersion": "2.8.0",
-  "versionType": "minor",
-  "releaseNotes": "### ✨ Novas Funcionalidades\n- Adicionado importador de faturas do Nubank (CSV), com pré-visualização, classificação por categoria, criação automática de parcelas futuras e vínculo mercador → categoria para importações futuras.\n- Importação idempotente: reimportar a mesma fatura não duplica nem altera lançamentos já existentes.\n### 🔧 Melhorias\n### 🐛 Correções\n### 📦 Atualizações de Dependências",
-  "backupBranch": "backup/release-2026-11-16T14-12-01-029Z",
-  "timestamp": "2026-11-16T14:12:01.066Z"
+  "oldVersion": "2.8.0",
+  "newVersion": "3.0.0",
+  "versionType": "major",
+  "releaseNotes": "### ✨ Novas Funcionalidades\n- Nova tela de Faturas do Cartão focada no valor total mensal, com filtros por mês de vencimento e cartão.\n- Lançamento de compras em lote na fatura: informa a fatura inicial, o valor total e o número de parcelas, somando automaticamente nas faturas seguintes (1x para compras à vista).\n- Edição manual do valor total da fatura e controle de status (marcar como paga/reabrir).\n### 🔧 Melhorias\n- Faturas de cartão passam a ser a fonte da verdade dos valores mensais; dashboard, limites dos cartões e projeções passam a usar os totais das faturas.\n- Consolidação dos valores das transações de cartão existentes nos totais das faturas via migration.\n- Removida a tela de transações detalhadas de cartão e o fluxo de importação de CSV.\n- Removida a funcionalidade de assinaturas (backend, frontend, scheduler e schema).\n### 🐛 Correções\n### 📦 Atualizações de Dependências",
+  "backupBranch": "backup/release-2026-12-15T18-50-47-070Z",
+  "timestamp": "2026-12-15T18:50:47.112Z"
 }
