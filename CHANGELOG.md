@@ -1,10 +1,15 @@
 ## [Em Desenvolvimento]
 
 ### ✨ Novas Funcionalidades
-- Adicione novas funcionalidades aqui
+- Nova tela de Faturas do Cartão focada no valor total mensal, com filtros por mês de vencimento e cartão.
+- Lançamento de compras em lote na fatura: informa a fatura inicial, o valor total e o número de parcelas, somando automaticamente nas faturas seguintes (1x para compras à vista).
+- Edição manual do valor total da fatura e controle de status (marcar como paga/reabrir).
 
 ### 🔧 Melhorias
-- Adicione melhorias e otimizações aqui
+- Faturas de cartão passam a ser a fonte da verdade dos valores mensais; dashboard, limites dos cartões e projeções passam a usar os totais das faturas.
+- Consolidação dos valores das transações de cartão existentes nos totais das faturas via migration.
+- Removida a tela de transações detalhadas de cartão e o fluxo de importação de CSV.
+- Removida a funcionalidade de assinaturas (backend, frontend, scheduler e schema).
 
 ### 🐛 Correções
 - Adicione correções de bugs aqui
