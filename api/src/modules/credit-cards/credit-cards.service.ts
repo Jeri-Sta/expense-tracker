@@ -2,19 +2,20 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CreditCard } from './entities/credit-card.entity';
-import { CardTransaction } from '../card-transactions/entities/card-transaction.entity';
+import { Invoice } from '../card-transactions/entities/invoice.entity';
 import { CreateCreditCardDto } from './dto/create-credit-card.dto';
 import { UpdateCreditCardDto } from './dto/update-credit-card.dto';
 import { CreditCardResponseDto } from './dto/credit-card-response.dto';
 import { getCurrentPeriod } from '../../common/utils/date.utils';
+import { InvoiceStatus } from '../../common/enums';
 
 @Injectable()
 export class CreditCardsService {
   constructor(
     @InjectRepository(CreditCard)
     private readonly creditCardRepository: Repository<CreditCard>,
-    @InjectRepository(CardTransaction)
-    private readonly cardTransactionRepository: Repository<CardTransaction>,
+    @InjectRepository(Invoice)
+    private readonly invoiceRepository: Repository<Invoice>,
   ) {}
 
   async create(
@@ -99,34 +100,18 @@ export class CreditCardsService {
   }
 
   private async mapToResponseDtoWithUsage(card: CreditCard): Promise<CreditCardResponseDto> {
-    // Calculate used limit from card transactions
-    // For installment transactions, we need to count all remaining installments (from current period onwards)
-    // For non-installment transactions, only count current period
     const currentPeriod = getCurrentPeriod();
-
-    // 1. Sum of non-installment transactions in current period
-    const nonInstallmentResult = await this.cardTransactionRepository
-      .createQueryBuilder('transaction')
-      .select('SUM(transaction.amount)', 'total')
-      .where('transaction.creditCardId = :creditCardId', { creditCardId: card.id })
-      .andWhere('transaction.invoicePeriod = :period', { period: currentPeriod })
-      .andWhere('transaction.isInstallment = :isInstallment', { isInstallment: false })
+    const result = await this.invoiceRepository
+      .createQueryBuilder('invoice')
+      .select('SUM(invoice.totalAmount)', 'total')
+      .where('invoice.creditCardId = :creditCardId', { creditCardId: card.id })
+      .andWhere('invoice.workspaceId = :workspaceId', { workspaceId: card.workspaceId })
+      .andWhere('invoice.period >= :period', { period: currentPeriod })
+      .andWhere('invoice.status != :paid', { paid: InvoiceStatus.PAID })
+      .andWhere('invoice.deletedAt IS NULL')
       .getRawOne();
 
-    const nonInstallmentTotal = Number(nonInstallmentResult?.total || 0);
-
-    // 2. For installment transactions, get the total remaining value (all installments from current period onwards)
-    const installmentResult = await this.cardTransactionRepository
-      .createQueryBuilder('transaction')
-      .select('SUM(transaction.amount)', 'total')
-      .where('transaction.creditCardId = :creditCardId', { creditCardId: card.id })
-      .andWhere('transaction.invoicePeriod >= :period', { period: currentPeriod })
-      .andWhere('transaction.isInstallment = :isInstallment', { isInstallment: true })
-      .getRawOne();
-
-    const installmentTotal = Number(installmentResult?.total || 0);
-
-    const usedLimit = nonInstallmentTotal + installmentTotal;
+    const usedLimit = Number(result?.total || 0);
     const availableLimit = Number(card.totalLimit) - usedLimit;
 
     return {

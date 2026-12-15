@@ -126,7 +126,7 @@ export class CreditCardListComponent implements OnInit {
 
   deleteCard(card: CreditCard): void {
     this.confirmationService.confirm({
-      message: `Tem certeza que deseja excluir o cartão "${card.name}"? Todas as transações associadas serão removidas.`,
+      message: `Tem certeza que deseja excluir o cartão "${card.name}"? Todas as faturas associadas serão removidas.`,
       header: 'Confirmar Exclusão',
       icon: 'pi pi-exclamation-triangle',
       accept: () => {

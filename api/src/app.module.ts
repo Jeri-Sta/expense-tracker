@@ -17,8 +17,6 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { InstallmentsModule } from './modules/installments/installments.module';
 import { CreditCardsModule } from './modules/credit-cards/credit-cards.module';
 import { CardTransactionsModule } from './modules/card-transactions/card-transactions.module';
-import { InvoiceImportModule } from './modules/invoice-import/invoice-import.module';
-import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 import { WorkspacesModule } from './modules/workspaces/workspaces.module';
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { ApplicationContextGuard } from './common/guards/application-context.guard';
@@ -53,8 +51,6 @@ import { ApplicationContextGuard } from './common/guards/application-context.gua
     InstallmentsModule,
     CreditCardsModule,
     CardTransactionsModule,
-    InvoiceImportModule,
-    SubscriptionsModule,
     WorkspacesModule,
     ApiKeysModule,
   ],

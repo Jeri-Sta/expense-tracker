@@ -18,7 +18,6 @@ const ROUTE_METADATA: { matcher: (route: string) => boolean; meta: RouteMetadata
     matcher: (r) => r === '/recurring-transactions',
     meta: { title: 'Transações Recorrentes', icon: 'pi pi-refresh' },
   },
-  { matcher: (r) => r === '/subscriptions', meta: { title: 'Assinaturas', icon: 'pi pi-sync' } },
   {
     matcher: (r) => r.startsWith('/installments'),
     meta: { title: 'Financiamentos', icon: 'pi pi-calculator' },
@@ -28,7 +27,7 @@ const ROUTE_METADATA: { matcher: (route: string) => boolean; meta: RouteMetadata
     meta: { title: 'Cartões de Crédito', icon: 'pi pi-wallet' },
   },
   {
-    matcher: (r) => r === '/credit-cards/transactions',
+    matcher: (r) => r.startsWith('/credit-cards/invoices'),
     meta: { title: 'Faturas de Cartão', icon: 'pi pi-file' },
   },
   { matcher: (r) => r === '/settings', meta: { title: 'Configurações', icon: 'pi pi-cog' } },

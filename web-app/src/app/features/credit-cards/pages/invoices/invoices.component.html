@@ -1,0 +1,295 @@
+<div class="content-panel content-panel--outlined p-4">
+  <app-page-header
+    title="Faturas de Cartão"
+    subtitle="Acompanhe e atualize o valor total de cada fatura"
+  >
+    <app-responsive-actions [primaryAction]="primaryPageAction"></app-responsive-actions>
+  </app-page-header>
+
+  <app-inline-alert
+    *ngIf="loadError"
+    [message]="loadError"
+    (retry)="loadInvoices()"
+  ></app-inline-alert>
+
+  <div class="content-panel content-panel--outlined p-4 mb-4">
+    <div class="flex flex-column md:flex-row gap-3 align-items-end">
+      <div class="flex-1">
+        <label for="filterPeriod" class="block mb-2 font-medium">Mês de Vencimento</label>
+        <p-dropdown
+          id="filterPeriod"
+          [options]="periodOptions"
+          [(ngModel)]="selectedPeriod"
+          optionLabel="label"
+          optionValue="value"
+          placeholder="Selecione o mês"
+          [style]="{ width: '100%' }"
+          (onChange)="onFilterChange()"
+          appendTo="body"
+        ></p-dropdown>
+      </div>
+      <div class="flex-1">
+        <label for="filterCard" class="block mb-2 font-medium">Cartão</label>
+        <p-dropdown
+          id="filterCard"
+          [options]="creditCards"
+          [(ngModel)]="filterCardId"
+          optionLabel="name"
+          optionValue="id"
+          placeholder="Todos os cartões"
+          [showClear]="true"
+          [style]="{ width: '100%' }"
+          (onChange)="onFilterChange()"
+          appendTo="body"
+        >
+          <ng-template pTemplate="selectedItem" let-card>
+            <div class="flex align-items-center gap-2" *ngIf="card">
+              <div class="color-dot" [style.background-color]="card.color"></div>
+              <span>{{ card.name }}</span>
+            </div>
+          </ng-template>
+          <ng-template pTemplate="item" let-card>
+            <div class="flex align-items-center gap-2">
+              <div class="color-dot" [style.background-color]="card.color"></div>
+              <span>{{ card.name }}</span>
+            </div>
+          </ng-template>
+        </p-dropdown>
+      </div>
+      <div>
+        <p-button
+          icon="pi pi-refresh"
+          severity="secondary"
+          [text]="true"
+          (onClick)="loadInvoices()"
+          pTooltip="Atualizar"
+          ariaLabel="Atualizar faturas"
+        ></p-button>
+      </div>
+    </div>
+  </div>
+
+  <app-loading-region [loading]="loading" label="Carregando faturas" minimumHeight="12rem">
+    <p-table
+      *ngIf="invoices.length > 0; else emptyInvoices"
+      [value]="invoices"
+      responsiveLayout="scroll"
+    >
+      <ng-template pTemplate="header">
+        <tr>
+          <th>Cartão</th>
+          <th>Vencimento</th>
+          <th>Status</th>
+          <th>Valor total</th>
+          <th class="text-right">Ações</th>
+        </tr>
+      </ng-template>
+      <ng-template pTemplate="body" let-invoice>
+        <tr>
+          <td>
+            <div class="flex align-items-center gap-2">
+              <div
+                class="color-dot"
+                [style.background-color]="invoice.creditCardColor || '#3B82F6'"
+              ></div>
+              <span>{{ invoice.creditCardName || 'Cartão' }}</span>
+            </div>
+          </td>
+          <td>{{ formatDueDate(invoice.dueDate) }}</td>
+          <td>
+            <p-tag
+              [value]="getStatusLabel(invoice.status)"
+              [severity]="getStatusSeverity(invoice.status)"
+            ></p-tag>
+          </td>
+          <td>
+            <strong>{{ formatCurrency(invoice.totalAmount) }}</strong>
+          </td>
+          <td class="text-right">
+            <p-button
+              *ngIf="invoice.status === 'open'"
+              icon="pi pi-pencil"
+              severity="secondary"
+              size="small"
+              [text]="true"
+              (onClick)="openTotalDialog(invoice)"
+              pTooltip="Editar valor"
+              ariaLabel="Editar valor da fatura"
+            ></p-button>
+            <p-button
+              [icon]="invoice.status === 'paid' ? 'pi pi-refresh' : 'pi pi-check'"
+              [severity]="invoice.status === 'paid' ? 'secondary' : 'success'"
+              size="small"
+              [text]="true"
+              (onClick)="toggleInvoiceStatus(invoice)"
+              [pTooltip]="invoice.status === 'paid' ? 'Reabrir fatura' : 'Marcar como paga'"
+              [attr.ariaLabel]="invoice.status === 'paid' ? 'Reabrir fatura' : 'Marcar como paga'"
+            ></p-button>
+          </td>
+        </tr>
+      </ng-template>
+    </p-table>
+
+    <ng-template #emptyInvoices>
+      <div class="empty-state text-center py-8">
+        <i class="pi pi-file text-5xl text-color-secondary"></i>
+        <h3 class="text-color-secondary m-0 mt-3">Nenhuma fatura cadastrada</h3>
+        <p class="text-color-secondary">
+          Use "Lançar compra" para adicionar um valor a uma fatura ou parcelar uma compra entre
+          várias faturas.
+        </p>
+      </div>
+    </ng-template>
+  </app-loading-region>
+</div>
+
+<!-- Batch purchase dialog -->
+<p-dialog
+  [(visible)]="batchDialog"
+  header="Lançar compra"
+  [modal]="true"
+  [style]="{ width: '480px' }"
+  [draggable]="false"
+  [resizable]="false"
+  styleClass="p-fluid"
+>
+  <ng-template pTemplate="content">
+    <form [formGroup]="batchForm" novalidate>
+      <div class="field">
+        <label for="batchCreditCardId" class="required-field">Cartão</label>
+        <p-dropdown
+          id="batchCreditCardId"
+          formControlName="creditCardId"
+          [options]="creditCards"
+          optionLabel="name"
+          optionValue="id"
+          placeholder="Selecione o cartão"
+          appendTo="body"
+          [class.ng-invalid]="submitted && batchForm.get('creditCardId')?.invalid"
+        ></p-dropdown>
+        <small
+          class="p-error"
+          *ngIf="submitted && batchForm.get('creditCardId')?.hasError('required')"
+        >
+          Cartão é obrigatório
+        </small>
+      </div>
+
+      <div class="field">
+        <label for="batchStartPeriod" class="required-field">Fatura inicial</label>
+        <p-dropdown
+          id="batchStartPeriod"
+          formControlName="startDuePeriod"
+          [options]="periodOptions"
+          placeholder="Selecione a fatura"
+          appendTo="body"
+          [class.ng-invalid]="submitted && batchForm.get('startDuePeriod')?.invalid"
+        ></p-dropdown>
+        <small class="text-color-secondary block mt-1">Mês de vencimento da fatura.</small>
+        <small
+          class="p-error"
+          *ngIf="submitted && batchForm.get('startDuePeriod')?.hasError('required')"
+        >
+          Fatura é obrigatória
+        </small>
+      </div>
+
+      <div class="field">
+        <label for="batchTotalAmount" class="required-field">Valor total da compra</label>
+        <p-inputNumber
+          id="batchTotalAmount"
+          formControlName="totalAmount"
+          mode="currency"
+          currency="BRL"
+          locale="pt-BR"
+          [min]="0.01"
+          [class.ng-invalid]="submitted && batchForm.get('totalAmount')?.invalid"
+        ></p-inputNumber>
+        <small class="p-error" *ngIf="submitted && batchForm.get('totalAmount')?.invalid">
+          Informe um valor maior que zero
+        </small>
+      </div>
+
+      <div class="field">
+        <label for="batchInstallments" class="required-field">Número de parcelas</label>
+        <p-inputNumber
+          id="batchInstallments"
+          formControlName="installments"
+          [min]="1"
+          [max]="120"
+          [useGrouping]="false"
+          [class.ng-invalid]="submitted && batchForm.get('installments')?.invalid"
+        ></p-inputNumber>
+        <small class="text-color-secondary block mt-1"> Use 1 para compra à vista. </small>
+      </div>
+
+      <small class="batch-preview block mt-2" *ngIf="getBatchPreview()">
+        {{ getBatchPreview() }}
+      </small>
+    </form>
+  </ng-template>
+
+  <ng-template pTemplate="footer">
+    <div class="flex justify-content-end gap-2">
+      <p-button
+        label="Cancelar"
+        severity="secondary"
+        [text]="true"
+        (onClick)="hideBatchDialog()"
+      ></p-button>
+      <p-button
+        label="Lançar"
+        icon="pi pi-check"
+        (onClick)="saveBatch()"
+        [loading]="saving"
+        [disabled]="saving"
+      ></p-button>
+    </div>
+  </ng-template>
+</p-dialog>
+
+<!-- Edit invoice total dialog -->
+<p-dialog
+  [(visible)]="totalDialog"
+  header="Editar valor da fatura"
+  [modal]="true"
+  [style]="{ width: '420px' }"
+  [draggable]="false"
+  [resizable]="false"
+  styleClass="p-fluid"
+>
+  <ng-template pTemplate="content">
+    <form [formGroup]="totalForm" novalidate>
+      <div class="field">
+        <label for="invoiceTotalAmount" class="required-field">Valor total</label>
+        <p-inputNumber
+          id="invoiceTotalAmount"
+          formControlName="totalAmount"
+          mode="currency"
+          currency="BRL"
+          locale="pt-BR"
+          [min]="0"
+          [class.ng-invalid]="submitted && totalForm.get('totalAmount')?.invalid"
+        ></p-inputNumber>
+      </div>
+    </form>
+  </ng-template>
+
+  <ng-template pTemplate="footer">
+    <div class="flex justify-content-end gap-2">
+      <p-button
+        label="Cancelar"
+        severity="secondary"
+        [text]="true"
+        (onClick)="hideTotalDialog()"
+      ></p-button>
+      <p-button
+        label="Salvar"
+        icon="pi pi-check"
+        (onClick)="saveTotal()"
+        [loading]="saving"
+        [disabled]="saving"
+      ></p-button>
+    </div>
+  </ng-template>
+</p-dialog>

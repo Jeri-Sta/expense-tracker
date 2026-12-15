@@ -9,7 +9,6 @@ import { Transaction } from '../transactions/entities/transaction.entity';
 import { InstallmentPlan } from '../installments/entities/installment-plan.entity';
 import { Installment } from '../installments/entities/installment.entity';
 import { CreditCard } from '../credit-cards/entities/credit-card.entity';
-import { CardTransaction } from '../card-transactions/entities/card-transaction.entity';
 import { Invoice } from '../card-transactions/entities/invoice.entity';
 import { Category } from '../categories/entities/category.entity';
 
@@ -20,7 +19,6 @@ import { Category } from '../categories/entities/category.entity';
       InstallmentPlan,
       Installment,
       CreditCard,
-      CardTransaction,
       Invoice,
       Category,
     ]),

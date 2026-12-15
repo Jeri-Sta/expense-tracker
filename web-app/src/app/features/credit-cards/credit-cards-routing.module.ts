@@ -1,11 +1,12 @@
 import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 import { CreditCardListComponent } from './pages/credit-card-list/credit-card-list.component';
-import { CardTransactionsComponent } from './pages/card-transactions/card-transactions.component';
+import { InvoicesComponent } from './pages/invoices/invoices.component';
 
 const routes: Routes = [
   { path: '', component: CreditCardListComponent },
-  { path: 'transactions', component: CardTransactionsComponent },
+  { path: 'invoices', component: InvoicesComponent },
+  { path: 'transactions', redirectTo: 'invoices', pathMatch: 'full' },
 ];
 
 @NgModule({
