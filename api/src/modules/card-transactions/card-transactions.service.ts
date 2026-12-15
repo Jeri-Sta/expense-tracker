@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { CardTransaction } from './entities/card-transaction.entity';
 import { Invoice } from './entities/invoice.entity';
 import { CreditCard } from '../credit-cards/entities/credit-card.entity';
@@ -11,7 +11,13 @@ import {
   PaginatedCardTransactionsResponse,
 } from './dto/card-transaction-response.dto';
 import { CardTransactionFilterDto } from './dto/card-transaction-filter.dto';
-import { InvoiceResponseDto, UpdateInvoiceStatusDto } from './dto/invoice.dto';
+import {
+  BatchAddToInvoicesDto,
+  BatchAddToInvoicesResponseDto,
+  InvoiceResponseDto,
+  UpdateInvoiceStatusDto,
+  UpdateInvoiceTotalDto,
+} from './dto/invoice.dto';
 import { InvoiceStatus, CategoryType } from '../../common/enums';
 import { CategoriesService } from '../categories/categories.service';
 import { splitAmount } from '../../common/utils/money.utils';
@@ -32,6 +38,7 @@ export class CardTransactionsService {
     @InjectRepository(CreditCard)
     private readonly creditCardRepository: Repository<CreditCard>,
     private readonly categoriesService: CategoriesService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async create(
@@ -121,7 +128,13 @@ export class CardTransactionsService {
     });
 
     const savedTransaction = await this.transactionRepository.save(transaction);
-    await this.updateInvoiceTotal(creditCard.id, invoicePeriod, userId, workspaceId, creditCard);
+    await this.recalculateInvoiceTotalFromTransactions(
+      creditCard.id,
+      invoicePeriod,
+      userId,
+      workspaceId,
+      creditCard,
+    );
 
     return this.mapToResponseDto(savedTransaction, creditCard);
   }
@@ -177,7 +190,13 @@ export class CardTransactionsService {
     // Update invoice totals for all affected periods
     const uniquePeriods = [...new Set(transactions.map((t) => t.invoicePeriod))];
     for (const period of uniquePeriods) {
-      await this.updateInvoiceTotal(creditCard.id, period, userId, workspaceId, creditCard);
+      await this.recalculateInvoiceTotalFromTransactions(
+        creditCard.id,
+        period,
+        userId,
+        workspaceId,
+        creditCard,
+      );
     }
 
     return this.mapToResponseDto(parentTransaction, creditCard);
@@ -525,7 +544,7 @@ export class CardTransactionsService {
     if (updateDto.amount !== undefined || updateDto.invoiceDuePeriod !== undefined) {
       affectedPeriods.add(updateFields.invoicePeriod || transaction.invoicePeriod);
       for (const period of affectedPeriods) {
-        await this.updateInvoiceTotal(
+        await this.recalculateInvoiceTotalFromTransactions(
           transaction.creditCardId,
           period,
           userId,
@@ -583,7 +602,13 @@ export class CardTransactionsService {
     });
 
     for (const period of affectedPeriods) {
-      await this.updateInvoiceTotal(creditCardId, period, userId, workspaceId, creditCard!);
+      await this.recalculateInvoiceTotalFromTransactions(
+        creditCardId,
+        period,
+        userId,
+        workspaceId,
+        creditCard!,
+      );
     }
   }
 
@@ -647,6 +672,110 @@ export class CardTransactionsService {
 
     invoice = await this.invoiceRepository.save(invoice);
     return this.mapInvoiceToResponseDto(invoice);
+  }
+
+  async updateInvoiceTotal(
+    creditCardId: string,
+    period: string,
+    workspaceId: string,
+    updateDto: UpdateInvoiceTotalDto,
+  ): Promise<InvoiceResponseDto> {
+    const invoice = await this.invoiceRepository.findOne({
+      where: { creditCardId, period, workspaceId },
+      relations: ['creditCard'],
+    });
+
+    if (!invoice) {
+      throw new NotFoundException('Invoice not found');
+    }
+
+    if (invoice.status !== InvoiceStatus.OPEN) {
+      throw new BadRequestException(`Invoice ${period} is not open`);
+    }
+
+    invoice.totalAmount = updateDto.totalAmount;
+    const savedInvoice = await this.invoiceRepository.save(invoice);
+    return this.mapInvoiceToResponseDto(savedInvoice);
+  }
+
+  /**
+   * Adds a purchase to the starting invoice and the following ones, splitting
+   * the total amount across the requested number of installments. No
+   * installment transactions are created; only invoice totals are updated.
+   */
+  async batchAddToInvoices(
+    userId: string,
+    workspaceId: string,
+    dto: BatchAddToInvoicesDto,
+  ): Promise<BatchAddToInvoicesResponseDto> {
+    const creditCard = await this.creditCardRepository.findOne({
+      where: { id: dto.creditCardId, workspaceId },
+    });
+
+    if (!creditCard) {
+      throw new NotFoundException('Credit card not found');
+    }
+
+    const baseInvoicePeriod = getInvoicePeriodFromDuePeriod(
+      dto.startDuePeriod,
+      creditCard.closingDay,
+      creditCard.dueDay,
+    );
+    const installmentAmounts = splitAmount(dto.totalAmount, dto.installments);
+    const periods = Array.from({ length: dto.installments }, (_, index) =>
+      this.addMonthsToInvoicePeriod(baseInvoicePeriod, index),
+    );
+
+    const savedInvoices = await this.dataSource.transaction(async (manager) => {
+      const invoiceRepository = manager.getRepository(Invoice);
+      const existingInvoices = await invoiceRepository.find({
+        where: {
+          creditCardId: creditCard.id,
+          workspaceId,
+          period: In(periods),
+        },
+      });
+      const invoicesByPeriod = new Map(
+        existingInvoices.map((invoice) => [invoice.period, invoice]),
+      );
+
+      for (const period of periods) {
+        const invoice = invoicesByPeriod.get(period);
+        if (invoice && invoice.status !== InvoiceStatus.OPEN) {
+          throw new BadRequestException(`Invoice ${period} is not open`);
+        }
+      }
+
+      const result: Invoice[] = [];
+      for (let index = 0; index < periods.length; index++) {
+        const period = periods[index];
+        let invoice = invoicesByPeriod.get(period);
+
+        if (!invoice) {
+          invoice = invoiceRepository.create({
+            period,
+            creditCardId: creditCard.id,
+            userId,
+            workspaceId,
+            totalAmount: installmentAmounts[index],
+            status: InvoiceStatus.OPEN,
+            ...this.buildInvoiceDates(period, creditCard),
+          });
+        } else {
+          invoice.totalAmount = Number(invoice.totalAmount) + installmentAmounts[index];
+        }
+
+        result.push(await invoiceRepository.save(invoice));
+      }
+
+      return result;
+    });
+
+    return {
+      invoices: savedInvoices.map((invoice) => this.mapInvoiceToResponseDto(invoice, creditCard)),
+      installmentAmounts,
+      installments: dto.installments,
+    };
   }
 
   // Summary methods for dashboard
@@ -798,31 +927,6 @@ export class CardTransactionsService {
   }
 
   // Helper methods
-  /**
-   * Recalculates the cached totalAmount of the given invoice periods.
-   * Used by flows that write card transactions directly (e.g. statement
-   * imports). Unlike the regular CRUD methods, it also refreshes paid/closed
-   * invoices because importing an old statement is a reconciliation action.
-   */
-  async recalculateInvoiceTotals(
-    creditCardId: string,
-    periods: Iterable<string>,
-    userId: string,
-    workspaceId: string,
-  ): Promise<void> {
-    const creditCard = await this.creditCardRepository.findOne({
-      where: { id: creditCardId, workspaceId },
-    });
-
-    if (!creditCard) {
-      throw new NotFoundException('Credit card not found');
-    }
-
-    for (const period of new Set(periods)) {
-      await this.updateInvoiceTotal(creditCardId, period, userId, workspaceId, creditCard);
-    }
-  }
-
   private addMonthsToInvoicePeriod(invoicePeriod: string, months: number): string {
     const [yearStr, monthStr] = invoicePeriod.split('-');
     let year = parseInt(yearStr);
@@ -851,7 +955,7 @@ export class CardTransactionsService {
     }
   }
 
-  private async updateInvoiceTotal(
+  private async recalculateInvoiceTotalFromTransactions(
     creditCardId: string,
     period: string,
     userId: string,
@@ -874,27 +978,13 @@ export class CardTransactionsService {
     });
 
     if (!invoice) {
-      // Calculate closing and due dates
-      const [yearStr, monthStr] = period.split('-');
-      const year = parseInt(yearStr);
-      const month = parseInt(monthStr) - 1;
-
-      const closingDate = new Date(year, month, creditCard.closingDay);
-      const dueDate = new Date(year, month, creditCard.dueDay);
-
-      // If due day is before closing day, due date is next month
-      if (creditCard.dueDay <= creditCard.closingDay) {
-        dueDate.setMonth(dueDate.getMonth() + 1);
-      }
-
       invoice = this.invoiceRepository.create({
         period,
         creditCardId,
         userId,
         workspaceId,
         totalAmount,
-        closingDate,
-        dueDate,
+        ...this.buildInvoiceDates(period, creditCard),
         status: InvoiceStatus.OPEN,
       });
     } else {
@@ -902,6 +992,25 @@ export class CardTransactionsService {
     }
 
     await this.invoiceRepository.save(invoice);
+  }
+
+  private buildInvoiceDates(
+    period: string,
+    creditCard: CreditCard,
+  ): { closingDate: Date; dueDate: Date } {
+    const [yearStr, monthStr] = period.split('-');
+    const year = parseInt(yearStr);
+    const month = parseInt(monthStr) - 1;
+
+    const closingDate = new Date(year, month, creditCard.closingDay);
+    const dueDate = new Date(year, month, creditCard.dueDay);
+
+    // If due day is before closing day, due date is next month
+    if (creditCard.dueDay <= creditCard.closingDay) {
+      dueDate.setMonth(dueDate.getMonth() + 1);
+    }
+
+    return { closingDate, dueDate };
   }
 
   private mapToResponseDto(
@@ -924,8 +1033,6 @@ export class CardTransactionsService {
         : undefined,
       parentTransactionId: transaction.parentTransactionId,
       creditCardId: transaction.creditCardId,
-      subscriptionId: transaction.subscriptionId,
-      subscriptionChargeDate: transaction.subscriptionChargeDate,
       creditCardName: creditCard?.name,
       creditCardColor: creditCard?.color,
       categoryId: transaction.categoryId,
@@ -944,7 +1051,8 @@ export class CardTransactionsService {
     return dto;
   }
 
-  private mapInvoiceToResponseDto(invoice: Invoice): InvoiceResponseDto {
+  private mapInvoiceToResponseDto(invoice: Invoice, creditCard?: CreditCard): InvoiceResponseDto {
+    const card = (invoice as any).creditCard ?? creditCard;
     return {
       id: invoice.id,
       period: invoice.period,
@@ -954,8 +1062,8 @@ export class CardTransactionsService {
       closingDate: invoice.closingDate,
       dueDate: invoice.dueDate,
       creditCardId: invoice.creditCardId,
-      creditCardName: (invoice as any).creditCard?.name,
-      creditCardColor: (invoice as any).creditCard?.color,
+      creditCardName: card?.name,
+      creditCardColor: card?.color,
       createdAt: invoice.createdAt,
       updatedAt: invoice.updatedAt,
     };

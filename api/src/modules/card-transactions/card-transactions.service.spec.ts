@@ -7,6 +7,7 @@ describe('CardTransactionsService', () => {
     closingDay: 25,
     dueDay: 5,
     name: 'Card',
+    color: '#000000',
   };
 
   function createService(invoiceStatus?: 'open' | 'closed' | 'paid') {
@@ -37,8 +38,35 @@ describe('CardTransactionsService', () => {
       invoiceRepository as never,
       { findOne: jest.fn(async () => card) } as never,
       { validateForTransaction: jest.fn(async () => undefined) } as never,
+      {} as never,
     );
     return { service, transactionRepository };
+  }
+
+  function createBatchService(existingInvoices: any[] = []) {
+    let id = 0;
+    const invoiceRepository = {
+      find: jest.fn(async () => existingInvoices),
+      findOne: jest.fn(async () => existingInvoices[0] ?? null),
+      create: jest.fn((value) => value),
+      save: jest.fn(async (value: any) => ({
+        ...value,
+        id: value.id || `invoice-${++id}`,
+      })),
+    };
+    const dataSource = {
+      transaction: jest.fn(async (callback: (manager: any) => Promise<any>) =>
+        callback({ getRepository: () => invoiceRepository }),
+      ),
+    };
+    const service = new CardTransactionsService(
+      {} as never,
+      invoiceRepository as never,
+      { findOne: jest.fn(async () => card) } as never,
+      { validateForTransaction: jest.fn(async () => undefined) } as never,
+      dataSource as never,
+    );
+    return { service, invoiceRepository, dataSource };
   }
 
   it('uses the selected invoice even when the purchase date is outside its cycle', async () => {
@@ -121,6 +149,7 @@ describe('CardTransactionsService', () => {
       {} as never,
       creditCardRepository as never,
       {} as never,
+      {} as never,
     );
 
     await service.findAllPaginated('workspace', { dueYear: 2026, dueMonth: 9 });
@@ -130,5 +159,106 @@ describe('CardTransactionsService', () => {
       { competencyPeriod: '2026-09' },
     );
     expect(creditCardRepository.find).not.toHaveBeenCalled();
+  });
+
+  it('adds a single-payment purchase to the selected invoice', async () => {
+    const { service, invoiceRepository } = createBatchService();
+
+    const response = await service.batchAddToInvoices('user', 'workspace', {
+      creditCardId: 'card',
+      startDuePeriod: '2026-12',
+      totalAmount: 100,
+      installments: 1,
+    });
+
+    expect(invoiceRepository.save).toHaveBeenCalledTimes(1);
+    expect(invoiceRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        period: '2026-11',
+        totalAmount: 100,
+        status: 'open',
+      }),
+    );
+    expect(response.installmentAmounts).toEqual([100]);
+    expect(response.invoices).toHaveLength(1);
+  });
+
+  it('splits an installment purchase across consecutive invoices and rounds cents', async () => {
+    const { service, invoiceRepository } = createBatchService();
+
+    const response = await service.batchAddToInvoices('user', 'workspace', {
+      creditCardId: 'card',
+      startDuePeriod: '2026-12',
+      totalAmount: 100,
+      installments: 3,
+    });
+
+    const created = invoiceRepository.create.mock.calls.map(([value]) => value as any);
+    expect(created.map((invoice) => invoice.period)).toEqual(['2026-11', '2026-12', '2027-01']);
+    expect(response.installmentAmounts).toEqual([33.33, 33.33, 33.34]);
+    expect(response.installmentAmounts.reduce((sum, amount) => sum + amount, 0)).toBe(100);
+  });
+
+  it('increments an existing invoice total', async () => {
+    const existing = {
+      id: 'invoice-1',
+      period: '2026-11',
+      totalAmount: 250,
+      status: 'open',
+    };
+    const { service, invoiceRepository } = createBatchService([existing]);
+
+    await service.batchAddToInvoices('user', 'workspace', {
+      creditCardId: 'card',
+      startDuePeriod: '2026-12',
+      totalAmount: 50,
+      installments: 1,
+    });
+
+    expect(invoiceRepository.create).not.toHaveBeenCalled();
+    expect(invoiceRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'invoice-1', totalAmount: 300 }),
+    );
+  });
+
+  it('rejects the whole batch when any affected invoice is not open', async () => {
+    const existing = {
+      id: 'invoice-2',
+      period: '2026-12',
+      totalAmount: 100,
+      status: 'closed',
+    };
+    const { service, invoiceRepository } = createBatchService([existing]);
+
+    await expect(
+      service.batchAddToInvoices('user', 'workspace', {
+        creditCardId: 'card',
+        startDuePeriod: '2026-12',
+        totalAmount: 100,
+        installments: 3,
+      }),
+    ).rejects.toThrow('Invoice 2026-12 is not open');
+    expect(invoiceRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('updates the total of an open invoice and blocks non-open invoices', async () => {
+    const existing = {
+      id: 'invoice-1',
+      period: '2026-11',
+      totalAmount: 100,
+      status: 'open',
+    };
+    const openService = createBatchService([existing]);
+    const updated = await openService.service.updateInvoiceTotal('card', '2026-11', 'workspace', {
+      totalAmount: 420.5,
+    });
+    expect(updated.totalAmount).toBe(420.5);
+
+    existing.status = 'paid';
+    await expect(
+      openService.service.updateInvoiceTotal('card', '2026-11', 'workspace', {
+        totalAmount: 10,
+      }),
+    ).rejects.toThrow('Invoice 2026-11 is not open');
   });
 });

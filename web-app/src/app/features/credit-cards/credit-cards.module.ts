@@ -16,22 +16,19 @@ import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TooltipModule } from 'primeng/tooltip';
 import { TagModule } from 'primeng/tag';
 import { TableModule } from 'primeng/table';
-import { CalendarModule } from 'primeng/calendar';
-import { CheckboxModule } from 'primeng/checkbox';
 
 // Routing
 import { CreditCardsRoutingModule } from './credit-cards-routing.module';
 
 // Components
 import { CreditCardListComponent } from './pages/credit-card-list/credit-card-list.component';
-import { CardTransactionsComponent } from './pages/card-transactions/card-transactions.component';
-import { InvoiceImportDialogComponent } from './pages/card-transactions/invoice-import-dialog/invoice-import-dialog.component';
+import { InvoicesComponent } from './pages/invoices/invoices.component';
 
 // Shared Module
 import { SharedModule } from '../../shared/shared.module';
 
 @NgModule({
-  declarations: [CreditCardListComponent, CardTransactionsComponent, InvoiceImportDialogComponent],
+  declarations: [CreditCardListComponent, InvoicesComponent],
   imports: [
     CommonModule,
     FormsModule,
@@ -52,8 +49,6 @@ import { SharedModule } from '../../shared/shared.module';
     TooltipModule,
     TagModule,
     TableModule,
-    CalendarModule,
-    CheckboxModule,
     SharedModule,
   ],
 })

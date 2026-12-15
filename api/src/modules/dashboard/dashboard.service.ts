@@ -5,7 +5,6 @@ import { Transaction } from '../transactions/entities/transaction.entity';
 import { InstallmentPlan } from '../installments/entities/installment-plan.entity';
 import { Installment } from '../installments/entities/installment.entity';
 import { CreditCard } from '../credit-cards/entities/credit-card.entity';
-import { CardTransaction } from '../card-transactions/entities/card-transaction.entity';
 import { Invoice } from '../card-transactions/entities/invoice.entity';
 import { Category } from '../categories/entities/category.entity';
 import { InstallmentStatus, TransactionType, InvoiceStatus } from '../../common/enums';
@@ -26,18 +25,6 @@ export interface CreditCardSummary {
   currentInvoiceAmount: number;
   currentInvoiceStatus: InvoiceStatus;
   dueDate?: Date;
-}
-
-export interface CardInstallmentSummary {
-  id: string;
-  description: string;
-  creditCardName: string;
-  creditCardColor: string;
-  currentInstallment: number;
-  totalInstallments: number;
-  remainingInstallments: number;
-  installmentAmount: number;
-  totalRemaining: number;
 }
 
 export interface InvoiceSummary {
@@ -75,7 +62,6 @@ export interface DashboardStats {
     projectedTransactionCount: number;
     hasProjections: boolean;
     cardExpenses: number;
-    subscriptionProjections: { name: string; chargeDate: string; amount: number }[];
   };
   yearlyOverview: MonthlyStatsWithProjections[];
   recentTransactions: any[];
@@ -90,7 +76,6 @@ export interface DashboardStats {
     paidInMonth: any[];
   };
   creditCards: CreditCardSummary[];
-  cardInstallments: CardInstallmentSummary[];
   invoices: InvoiceSummary[];
   expenseBreakdown: MonthlyExpenseBreakdownItem[];
 }
@@ -134,7 +119,6 @@ export interface MonthlyNavigationStats {
     paidInMonth: any[];
   };
   creditCards: CreditCardSummary[];
-  cardInstallments: CardInstallmentSummary[];
   invoices: InvoiceSummary[];
   expenseBreakdown: MonthlyExpenseBreakdownItem[];
 }
@@ -150,8 +134,6 @@ export class DashboardService {
     private readonly installmentRepository: Repository<Installment>,
     @InjectRepository(CreditCard)
     private readonly creditCardRepository: Repository<CreditCard>,
-    @InjectRepository(CardTransaction)
-    private readonly cardTransactionRepository: Repository<CardTransaction>,
     @InjectRepository(Invoice)
     private readonly invoiceRepository: Repository<Invoice>,
     @InjectRepository(Category)
@@ -190,13 +172,6 @@ export class DashboardService {
     // Get credit cards summary (based on invoice due date)
     const creditCards = await this.getCreditCardsSummary(workspaceId, targetYear, currentMonth);
 
-    // Get card installments summary (based on invoice due date)
-    const cardInstallments = await this.getCardInstallmentsSummary(
-      workspaceId,
-      targetYear,
-      currentMonth,
-    );
-
     // Get invoices summary (based on invoice due date)
     const invoices = await this.getInvoicesSummary(workspaceId, targetYear, currentMonth);
 
@@ -212,7 +187,6 @@ export class DashboardService {
       workspaceId,
       targetYear,
       currentMonth,
-      creditCards,
     );
 
     const currentMonthData = currentMonthStats[0] || {
@@ -226,7 +200,6 @@ export class DashboardService {
       hasProjections: false,
       transactionCount: 0,
       projectedTransactionCount: 0,
-      subscriptionProjections: [],
     };
 
     return {
@@ -239,7 +212,6 @@ export class DashboardService {
       topCategories,
       installments,
       creditCards,
-      cardInstallments,
       invoices,
       expenseBreakdown,
     };
@@ -269,9 +241,6 @@ export class DashboardService {
     // Get credit cards summary (based on invoice due date)
     const creditCards = await this.getCreditCardsSummary(workspaceId, year, month);
 
-    // Get card installments summary (based on invoice due date)
-    const cardInstallments = await this.getCardInstallmentsSummary(workspaceId, year, month);
-
     // Get invoices summary (based on invoice due date)
     const invoices = await this.getInvoicesSummary(workspaceId, year, month);
 
@@ -287,16 +256,10 @@ export class DashboardService {
       transactionCount: 0,
       projectedTransactionCount: 0,
       cardExpenses: 0,
-      subscriptionProjections: [],
     };
 
     // Get monthly expense breakdown
-    const expenseBreakdown = await this.getMonthlyExpenseBreakdown(
-      workspaceId,
-      year,
-      month,
-      creditCards,
-    );
+    const expenseBreakdown = await this.getMonthlyExpenseBreakdown(workspaceId, year, month);
 
     return {
       year,
@@ -306,7 +269,6 @@ export class DashboardService {
       topCategories,
       installments,
       creditCards,
-      cardInstallments,
       invoices,
       expenseBreakdown,
     };
@@ -383,14 +345,7 @@ export class DashboardService {
       .groupBy('category.id, category.name, category.color, category.icon, transaction.type')
       .getRawMany();
 
-    // Get card transaction categories based on invoice due date
-    const cardCategories = await this.getCardExpensesByCategoryForCompetencyMonth(
-      workspaceId,
-      year,
-      month,
-    );
-
-    // Merge categories from both sources
+    // Merge categories from the regular transactions
     const categoryMap = new Map<
       string,
       {
@@ -420,28 +375,6 @@ export class DashboardService {
         projectedTotal: Number(item.projectedtotal) || 0,
         projectedCount: Number(item.projectedcount) || 0,
       });
-    }
-
-    // Merge card transaction categories
-    for (const cardCat of cardCategories) {
-      const key = cardCat.id || 'uncategorized';
-      const existing = categoryMap.get(key);
-      if (existing) {
-        existing.total += cardCat.total;
-        existing.count += cardCat.count;
-      } else {
-        categoryMap.set(key, {
-          id: cardCat.id,
-          name: cardCat.name,
-          color: cardCat.color,
-          icon: cardCat.icon,
-          total: cardCat.total,
-          count: cardCat.count,
-          type: TransactionType.EXPENSE,
-          projectedTotal: 0,
-          projectedCount: 0,
-        });
-      }
     }
 
     // Sort by total (all categories)
@@ -557,34 +490,25 @@ export class DashboardService {
   }
 
   /**
-   * Calcula o limite usado do cartão considerando o valor total das transações parceladas.
-   * Para transações parceladas, soma todas as parcelas restantes (do período atual em diante).
-   * Para transações simples, soma apenas as do período atual.
+   * Calcula o limite usado do cartão somando as faturas em aberto
+   * a partir do período informado.
    */
-  private async calculateUsedLimitForCard(cardId: string, currentPeriod: string): Promise<number> {
-    // 1. Sum of non-installment transactions in current period
-    const nonInstallmentResult = await this.cardTransactionRepository
-      .createQueryBuilder('transaction')
-      .select('SUM(transaction.amount)', 'total')
-      .where('transaction.creditCardId = :cardId', { cardId })
-      .andWhere('transaction.invoicePeriod = :period', { period: currentPeriod })
-      .andWhere('transaction.isInstallment = :isInstallment', { isInstallment: false })
+  private async calculateUsedLimitForCard(
+    cardId: string,
+    workspaceId: string,
+    currentPeriod: string,
+  ): Promise<number> {
+    const result = await this.invoiceRepository
+      .createQueryBuilder('invoice')
+      .select('SUM(invoice.totalAmount)', 'total')
+      .where('invoice.creditCardId = :cardId', { cardId })
+      .andWhere('invoice.workspaceId = :workspaceId', { workspaceId })
+      .andWhere('invoice.period >= :period', { period: currentPeriod })
+      .andWhere('invoice.status != :paid', { paid: InvoiceStatus.PAID })
+      .andWhere('invoice.deletedAt IS NULL')
       .getRawOne();
 
-    const nonInstallmentTotal = Number(nonInstallmentResult?.total || 0);
-
-    // 2. For installment transactions, get the total remaining value (all installments from current period onwards)
-    const installmentResult = await this.cardTransactionRepository
-      .createQueryBuilder('transaction')
-      .select('SUM(transaction.amount)', 'total')
-      .where('transaction.creditCardId = :cardId', { cardId })
-      .andWhere('transaction.invoicePeriod >= :period', { period: currentPeriod })
-      .andWhere('transaction.isInstallment = :isInstallment', { isInstallment: true })
-      .getRawOne();
-
-    const installmentTotal = Number(installmentResult?.total || 0);
-
-    return nonInstallmentTotal + installmentTotal;
+    return Number(result?.total || 0);
   }
 
   private async getCreditCardsSummary(
@@ -609,24 +533,19 @@ export class DashboardService {
       );
       const invoicePeriod = invoicePeriods[0]; // Should have only one period
 
-      // Get current invoice amount for the invoice that is due in this month
-      const currentInvoiceResult = await this.cardTransactionRepository
-        .createQueryBuilder('transaction')
-        .select('SUM(transaction.amount)', 'total')
-        .where('transaction.creditCardId = :cardId', { cardId: card.id })
-        .andWhere('transaction.invoicePeriod = :period', { period: invoicePeriod })
-        .getRawOne();
-
-      const currentInvoiceAmount = Number(currentInvoiceResult?.total || 0);
-
-      // Calculate used limit considering full installment amounts
-      // For installment transactions, we need to count all remaining installments, not just current period
-      const usedLimitResult = await this.calculateUsedLimitForCard(card.id, invoicePeriod);
-
-      // Get invoice status
+      // Get invoice amount for the invoice that is due in this month
       const invoice = await this.invoiceRepository.findOne({
-        where: { creditCardId: card.id, period: invoicePeriod },
+        where: { creditCardId: card.id, period: invoicePeriod, workspaceId },
       });
+
+      const currentInvoiceAmount = Number(invoice?.totalAmount || 0);
+
+      // Calculate used limit from unpaid invoices starting at this period
+      const usedLimitResult = await this.calculateUsedLimitForCard(
+        card.id,
+        workspaceId,
+        invoicePeriod,
+      );
 
       const totalLimit = Number(card.totalLimit);
       const usedLimit = usedLimitResult;
@@ -677,25 +596,17 @@ export class DashboardService {
       );
       const invoicePeriod = invoicePeriods[0];
 
-      // Get invoice amount from transactions
-      const invoiceAmountResult = await this.cardTransactionRepository
-        .createQueryBuilder('transaction')
-        .select('SUM(transaction.amount)', 'total')
-        .where('transaction.creditCardId = :cardId', { cardId: card.id })
-        .andWhere('transaction.invoicePeriod = :period', { period: invoicePeriod })
-        .getRawOne();
+      // Get invoice record
+      const invoice = await this.invoiceRepository.findOne({
+        where: { creditCardId: card.id, period: invoicePeriod, workspaceId },
+      });
 
-      const totalAmount = Number(invoiceAmountResult?.total || 0);
+      const totalAmount = Number(invoice?.totalAmount || 0);
 
-      // Skip if no transactions for this invoice
-      if (totalAmount === 0) {
+      // Skip if there is no invoice amount for this month
+      if (!invoice || totalAmount === 0) {
         continue;
       }
-
-      // Get invoice record (may not exist if not created yet)
-      const invoice = await this.invoiceRepository.findOne({
-        where: { creditCardId: card.id, period: invoicePeriod },
-      });
 
       // Calculate due date
       const dueDate = new Date(year, month - 1, card.dueDay);
@@ -704,97 +615,21 @@ export class DashboardService {
       const closingDate = new Date(year, month - 2, card.closingDay);
 
       // Check if overdue
-      const isOverdue = invoice?.status !== InvoiceStatus.PAID && dueDate < today;
+      const isOverdue = invoice.status !== InvoiceStatus.PAID && dueDate < today;
 
       summaries.push({
-        id: invoice?.id || `${card.id}-${invoicePeriod}`,
+        id: invoice.id,
         creditCardId: card.id,
         creditCardName: card.name,
         creditCardColor: card.color,
         period: invoicePeriod,
         totalAmount,
-        status: invoice?.status || InvoiceStatus.OPEN,
+        status: invoice.status,
         dueDate,
         closingDate,
-        paidAt: invoice?.paidAt,
+        paidAt: invoice.paidAt,
         isOverdue,
       });
-    }
-
-    return summaries;
-  }
-
-  private async getCardInstallmentsSummary(
-    workspaceId: string,
-    year: number,
-    month: number,
-  ): Promise<CardInstallmentSummary[]> {
-    // Get all credit cards to determine invoice periods based on due date
-    const creditCards = await this.creditCardRepository.find({
-      where: { workspaceId, isActive: true },
-    });
-
-    if (creditCards.length === 0) {
-      return [];
-    }
-
-    const summaries: CardInstallmentSummary[] = [];
-    const processedTransactionIds = new Set<string>();
-
-    for (const card of creditCards) {
-      // Get the invoice period that has due date in the target month
-      const invoicePeriods = getInvoicePeriodsWithDueDateInMonth(
-        card.closingDay,
-        card.dueDay,
-        year,
-        month,
-      );
-      const invoicePeriod = invoicePeriods[0];
-
-      // Get all installment transactions for this card and period
-      const installmentTransactions = await this.cardTransactionRepository
-        .createQueryBuilder('transaction')
-        .leftJoinAndSelect('transaction.creditCard', 'creditCard')
-        .leftJoinAndSelect('transaction.parentTransaction', 'parentTransaction')
-        .where('transaction.creditCardId = :cardId', { cardId: card.id })
-        .andWhere('transaction.isInstallment = :isInstallment', { isInstallment: true })
-        .andWhere('transaction.invoicePeriod = :period', { period: invoicePeriod })
-        .orderBy('transaction.transactionDate', 'DESC')
-        .getMany();
-
-      for (const transaction of installmentTransactions) {
-        // Determine the parent transaction id
-        const parentId = transaction.parentTransactionId || transaction.id;
-
-        // Skip if already processed
-        if (processedTransactionIds.has(parentId)) {
-          continue;
-        }
-        processedTransactionIds.add(parentId);
-
-        // Get parent transaction info if needed
-        const parentTransaction = transaction.parentTransaction || transaction;
-
-        // Count remaining installments from this period onwards
-        const remainingCount = await this.cardTransactionRepository
-          .createQueryBuilder('t')
-          .where('(t.id = :parentId OR t.parentTransactionId = :parentId)', { parentId })
-          .andWhere('t.invoicePeriod >= :period', { period: invoicePeriod })
-          .getCount();
-
-        summaries.push({
-          id: parentId,
-          description: parentTransaction.description,
-          creditCardName: card.name,
-          creditCardColor: card.color,
-          currentInstallment: transaction.installmentNumber || 1,
-          totalInstallments:
-            transaction.totalInstallments || parentTransaction.totalInstallments || 1,
-          remainingInstallments: remainingCount,
-          installmentAmount: Number(transaction.amount),
-          totalRemaining: Number(transaction.amount) * remainingCount,
-        });
-      }
     }
 
     return summaries;
@@ -805,53 +640,8 @@ export class DashboardService {
     year: number,
     month: number,
   ): Promise<number> {
-    const competencyPeriod = `${year}-${String(month).padStart(2, '0')}`;
-    const result = await this.cardTransactionRepository
-      .createQueryBuilder('transaction')
-      .select('SUM(transaction.amount)', 'total')
-      .where('transaction.workspaceId = :workspaceId', { workspaceId })
-      .andWhere(
-        '((transaction.subscriptionId IS NOT NULL AND transaction.invoicePeriod = :competencyPeriod) OR (transaction.subscriptionId IS NULL AND transaction.competencyPeriod = :competencyPeriod))',
-        { competencyPeriod },
-      )
-      .getRawOne();
-
-    return Number(result?.total || 0);
-  }
-
-  async getCardExpensesByCategoryForCompetencyMonth(
-    workspaceId: string,
-    year: number,
-    month: number,
-  ): Promise<any[]> {
-    const competencyPeriod = `${year}-${String(month).padStart(2, '0')}`;
-    const result = await this.cardTransactionRepository
-      .createQueryBuilder('transaction')
-      .select([
-        'category.id as id',
-        'category.name as name',
-        'category.color as color',
-        'category.icon as icon',
-        'SUM(transaction.amount) as total',
-        'COUNT(transaction.id) as count',
-      ])
-      .leftJoin('transaction.category', 'category')
-      .where('transaction.workspaceId = :workspaceId', { workspaceId })
-      .andWhere(
-        '((transaction.subscriptionId IS NOT NULL AND transaction.invoicePeriod = :competencyPeriod) OR (transaction.subscriptionId IS NULL AND transaction.competencyPeriod = :competencyPeriod))',
-        { competencyPeriod },
-      )
-      .groupBy('category.id, category.name, category.color, category.icon')
-      .getRawMany();
-
-    return result.map((item) => ({
-      id: item.id,
-      name: item.name || 'Sem categoria',
-      color: item.color || '#808080',
-      icon: item.icon || 'credit_card',
-      total: Number(item.total || 0),
-      count: Number(item.count || 0),
-    }));
+    const invoices = await this.getInvoicesSummary(workspaceId, year, month);
+    return invoices.reduce((sum, invoice) => sum + invoice.totalAmount, 0);
   }
 
   /**
@@ -862,7 +652,6 @@ export class DashboardService {
     workspaceId: string,
     year: number,
     month: number,
-    creditCards: CreditCardSummary[],
   ): Promise<MonthlyExpenseBreakdownItem[]> {
     const breakdown: MonthlyExpenseBreakdownItem[] = [];
     let grandTotal = 0;
@@ -891,27 +680,18 @@ export class DashboardService {
       grandTotal += regularExpenses;
     }
 
-    // 2. Credit card expenses by competency - one item per card
-    for (const card of creditCards) {
-      const result = await this.cardTransactionRepository
-        .createQueryBuilder('transaction')
-        .select('SUM(transaction.amount)', 'total')
-        .where('transaction.creditCardId = :cardId', { cardId: card.id })
-        .andWhere(
-          '((transaction.subscriptionId IS NOT NULL AND transaction.invoicePeriod = :competencyPeriod) OR (transaction.subscriptionId IS NULL AND transaction.competencyPeriod = :competencyPeriod))',
-          { competencyPeriod },
-        )
-        .getRawOne();
-      const amount = Number(result?.total || 0);
-      if (amount > 0) {
+    // 2. Credit card invoices due in the month - one item per card
+    const invoices = await this.getInvoicesSummary(workspaceId, year, month);
+    for (const invoice of invoices) {
+      if (invoice.totalAmount > 0) {
         breakdown.push({
           type: 'credit-card',
-          name: card.name,
-          amount,
+          name: invoice.creditCardName,
+          amount: invoice.totalAmount,
           icon: 'credit_card',
-          color: card.color || '#9C27B0',
+          color: invoice.creditCardColor || '#9C27B0',
         });
-        grandTotal += amount;
+        grandTotal += invoice.totalAmount;
       }
     }
 
@@ -1012,18 +792,7 @@ export class DashboardService {
       if (r.categoryId) transactionMap.set(r.categoryId, Number(r.total || 0));
     }
 
-    // 3. Card transactions grouped by category and competency
-    const cardResults = await this.getCardExpensesByCategoryForCompetencyMonth(
-      workspaceId,
-      year,
-      month,
-    );
-    const cardMap = new Map<string, number>();
-    for (const r of cardResults) {
-      if (r.id) cardMap.set(r.id, Number(r.total || 0));
-    }
-
-    // 4. Installment amounts grouped by category (due in month)
+    // 3. Installment amounts grouped by category (due in month)
     const startOfMonth = new Date(year, month - 1, 1);
     const endOfMonth = new Date(year, month, 0, 23, 59, 59, 999);
 
@@ -1048,12 +817,12 @@ export class DashboardService {
       if (r.categoryId) installmentMap.set(r.categoryId, Number(r.total || 0));
     }
 
-    // 5. Merge and return only budget categories
+    // 4. Merge and return only budget categories
     return budgetCategories.map((cat) => {
       const transactions = transactionMap.get(cat.id) || 0;
-      const cards = cardMap.get(cat.id) || 0;
+      const cards = 0;
       const installments = installmentMap.get(cat.id) || 0;
-      const actual = transactions + cards + installments;
+      const actual = transactions + installments;
       const budget = Number(cat.monthlyBudget);
 
       return {

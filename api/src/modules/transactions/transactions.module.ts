@@ -6,19 +6,13 @@ import { ProjectionsService } from './projections.service';
 import { Transaction } from './entities/transaction.entity';
 import { RecurringTransaction } from '../recurring-transactions/entities/recurring-transaction.entity';
 import { Installment } from '../installments/entities/installment.entity';
-import { CardTransaction } from '../card-transactions/entities/card-transaction.entity';
-import { Subscription } from '../subscriptions/entities/subscription.entity';
+import { CreditCard } from '../credit-cards/entities/credit-card.entity';
+import { Invoice } from '../card-transactions/entities/invoice.entity';
 import { CategoriesModule } from '../categories/categories.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([
-      Transaction,
-      RecurringTransaction,
-      Installment,
-      CardTransaction,
-      Subscription,
-    ]),
+    TypeOrmModule.forFeature([Transaction, RecurringTransaction, Installment, CreditCard, Invoice]),
     CategoriesModule,
   ],
   controllers: [TransactionsController],

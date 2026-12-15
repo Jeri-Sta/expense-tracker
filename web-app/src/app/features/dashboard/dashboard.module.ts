@@ -22,8 +22,6 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { DashboardComponent } from './dashboard.component';
 import { DashboardRoutingModule } from './dashboard-routing.module';
 import { CardLimitsWidgetComponent } from './components/card-limits-widget/card-limits-widget.component';
-import { InstallmentsWidgetComponent } from './components/installments-widget/installments-widget.component';
-import { CardTransactionsWidgetComponent } from './components/card-transactions-widget/card-transactions-widget.component';
 import { KpiCardsWidgetComponent } from './components/kpi-cards-widget/kpi-cards-widget.component';
 import { FinancingsSummaryWidgetComponent } from './components/financings-summary-widget/financings-summary-widget.component';
 import { InstallmentPlansWidgetComponent } from './components/installment-plans-widget/installment-plans-widget.component';
@@ -45,8 +43,6 @@ import { SharedModule } from '../../shared/shared.module';
   declarations: [
     DashboardComponent,
     CardLimitsWidgetComponent,
-    InstallmentsWidgetComponent,
-    CardTransactionsWidgetComponent,
     KpiCardsWidgetComponent,
     FinancingsSummaryWidgetComponent,
     InstallmentPlansWidgetComponent,

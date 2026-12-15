@@ -1,45 +1,25 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Body,
-  Patch,
-  Param,
-  Delete,
-  Query,
-  ParseUUIDPipe,
-} from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Query, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { GetUser } from '../../common/decorators/get-user.decorator';
 import { CardTransactionsService } from './card-transactions.service';
-import { CreateCardTransactionDto } from './dto/create-card-transaction.dto';
-import { UpdateCardTransactionDto } from './dto/update-card-transaction.dto';
 import {
   CardTransactionResponseDto,
   PaginatedCardTransactionsResponse,
 } from './dto/card-transaction-response.dto';
 import { CardTransactionFilterDto } from './dto/card-transaction-filter.dto';
-import { InvoiceResponseDto, UpdateInvoiceStatusDto } from './dto/invoice.dto';
+import {
+  BatchAddToInvoicesDto,
+  BatchAddToInvoicesResponseDto,
+  InvoiceResponseDto,
+  UpdateInvoiceStatusDto,
+  UpdateInvoiceTotalDto,
+} from './dto/invoice.dto';
 import { User } from '../users/entities/user.entity';
 
 @ApiTags('Card Transactions')
 @Controller('card-transactions')
 export class CardTransactionsController {
   constructor(private readonly cardTransactionsService: CardTransactionsService) {}
-
-  @Post()
-  @ApiOperation({ summary: 'Create a new card transaction' })
-  @ApiResponse({
-    status: 201,
-    description: 'Card transaction created successfully',
-    type: CardTransactionResponseDto,
-  })
-  create(
-    @GetUser() user: User,
-    @Body() createDto: CreateCardTransactionDto,
-  ): Promise<CardTransactionResponseDto> {
-    return this.cardTransactionsService.create(user.id, user.workspaceId, createDto);
-  }
 
   @Get()
   @ApiOperation({ summary: 'Get all card transactions with pagination and sorting' })
@@ -103,31 +83,6 @@ export class CardTransactionsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CardTransactionResponseDto> {
     return this.cardTransactionsService.findOne(id, user.workspaceId);
-  }
-
-  @Patch(':id')
-  @ApiOperation({ summary: 'Update card transaction' })
-  @ApiResponse({
-    status: 200,
-    description: 'Card transaction updated successfully',
-    type: CardTransactionResponseDto,
-  })
-  update(
-    @GetUser() user: User,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() updateDto: UpdateCardTransactionDto,
-  ): Promise<CardTransactionResponseDto> {
-    return this.cardTransactionsService.update(id, user.id, user.workspaceId, updateDto);
-  }
-
-  @Delete(':id')
-  @ApiOperation({ summary: 'Delete card transaction' })
-  @ApiResponse({
-    status: 200,
-    description: 'Card transaction deleted successfully',
-  })
-  remove(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.cardTransactionsService.remove(id, user.id, user.workspaceId);
   }
 
   // Invoice endpoints
@@ -202,5 +157,40 @@ export class CardTransactionsController {
       user.workspaceId,
       updateDto,
     );
+  }
+
+  @Patch('invoices/:creditCardId/:period/total')
+  @ApiOperation({ summary: 'Update invoice total amount' })
+  @ApiResponse({
+    status: 200,
+    description: 'Invoice total updated successfully',
+    type: InvoiceResponseDto,
+  })
+  updateInvoiceTotal(
+    @GetUser() user: User,
+    @Param('creditCardId', ParseUUIDPipe) creditCardId: string,
+    @Param('period') period: string,
+    @Body() updateDto: UpdateInvoiceTotalDto,
+  ): Promise<InvoiceResponseDto> {
+    return this.cardTransactionsService.updateInvoiceTotal(
+      creditCardId,
+      period,
+      user.workspaceId,
+      updateDto,
+    );
+  }
+
+  @Post('invoices/batch')
+  @ApiOperation({ summary: 'Add a purchase to one or more invoices' })
+  @ApiResponse({
+    status: 201,
+    description: 'Invoices updated successfully',
+    type: BatchAddToInvoicesResponseDto,
+  })
+  batchAddToInvoices(
+    @GetUser() user: User,
+    @Body() dto: BatchAddToInvoicesDto,
+  ): Promise<BatchAddToInvoicesResponseDto> {
+    return this.cardTransactionsService.batchAddToInvoices(user.id, user.workspaceId, dto);
   }
 }

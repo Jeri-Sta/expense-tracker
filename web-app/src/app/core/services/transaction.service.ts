@@ -112,13 +112,6 @@ export interface MonthlyStatsWithProjections {
   transactionCount: number;
   projectedTransactionCount: number;
   cardExpenses?: number;
-  subscriptionProjections?: SubscriptionProjection[];
-}
-
-export interface SubscriptionProjection {
-  name: string;
-  chargeDate: string;
-  amount: number;
 }
 
 export interface DashboardApiResponse {
@@ -136,7 +129,6 @@ export interface DashboardApiResponse {
     paidInMonth: any[];
   };
   creditCards?: CreditCardSummary[];
-  cardInstallments?: CardInstallmentSummary[];
   expenseBreakdown?: MonthlyExpenseBreakdownItem[];
   invoices?: InvoiceSummary[];
 }
@@ -152,21 +144,6 @@ export interface CreditCardSummary {
   currentInvoiceAmount: number;
   currentInvoiceStatus: string;
   dueDate?: Date;
-}
-
-export interface CardInstallmentSummary {
-  id: string;
-  description: string;
-  creditCardName: string;
-  creditCardColor: string;
-  categoryName?: string;
-  categoryColor?: string;
-  categoryIcon?: string;
-  currentInstallment: number;
-  totalInstallments: number;
-  remainingInstallments: number;
-  installmentAmount: number;
-  totalRemaining: number;
 }
 
 export interface InvoiceSummary {
@@ -199,7 +176,6 @@ export interface MonthlyNavigationStats {
     paidInMonth: any[];
   };
   creditCards?: CreditCardSummary[];
-  cardInstallments?: CardInstallmentSummary[];
   expenseBreakdown?: MonthlyExpenseBreakdownItem[];
   invoices?: InvoiceSummary[];
 }

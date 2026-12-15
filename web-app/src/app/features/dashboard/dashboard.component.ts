@@ -6,17 +6,13 @@ import {
   MonthlyStatsWithProjections,
   Transaction,
   CreditCardSummary,
-  CardInstallmentSummary,
   InvoiceSummary,
-  SubscriptionProjection,
 } from '../../core/services/transaction.service';
 import { DashboardService } from '../../core/services/dashboard.service';
 import {
   RecurringTransactionService,
   RecurringTransaction,
 } from '../../core/services/recurring-transaction.service';
-import { CardTransactionService } from '../credit-cards/services/card-transaction.service';
-import { CardTransaction } from '../credit-cards/models/card-transaction.model';
 import { InstallmentService } from '../installments/services';
 import { InstallmentPlanSummary } from '../installments/models';
 import { normalizeIcon } from '../../shared/utils/icon.utils';
@@ -70,10 +66,7 @@ export class DashboardComponent implements OnInit {
 
   // Credit Cards data
   creditCards: CreditCardSummary[] = [];
-  cardInstallments: CardInstallmentSummary[] = [];
   invoices: InvoiceSummary[] = [];
-  cardTransactions: CardTransaction[] = [];
-  currentCardPeriod: string = '';
 
   // Installments data
   installmentStats: InstallmentStats = {
@@ -89,7 +82,6 @@ export class DashboardComponent implements OnInit {
 
   // Expense breakdown data
   expenseBreakdown: MonthlyExpenseBreakdownItem[] = [];
-  subscriptionProjections: SubscriptionProjection[] | null = null;
 
   // Budget goals data
   budgetGoals: BudgetGoalItem[] = [];
@@ -114,7 +106,6 @@ export class DashboardComponent implements OnInit {
   private readonly transactionService = inject(TransactionService);
   private readonly dashboardService = inject(DashboardService);
   private readonly recurringTransactionService = inject(RecurringTransactionService);
-  private readonly cardTransactionService = inject(CardTransactionService);
   private readonly installmentService = inject(InstallmentService);
 
   readonly formatCurrency = formatCurrency;
@@ -125,11 +116,7 @@ export class DashboardComponent implements OnInit {
 
   // Getter to check if there is credit card data to display
   get hasCardData(): boolean {
-    return (
-      this.creditCards.length > 0 ||
-      this.cardInstallments.length > 0 ||
-      this.cardTransactions.length > 0
-    );
+    return this.creditCards.length > 0 || this.invoices.length > 0;
   }
 
   // Getter to check if there is financing data to display
@@ -154,12 +141,6 @@ export class DashboardComponent implements OnInit {
 
   get hasUpcomingCommitments(): boolean {
     return this.upcomingRecurringExpenses.length > 0 || this.upcomingPayments.length > 0;
-  }
-
-  getSubscriptionProjectionsTotal(): number {
-    return (
-      this.subscriptionProjections?.reduce((total, projection) => total + projection.amount, 0) ?? 0
-    );
   }
 
   // Get the total number of visible tabs
@@ -226,8 +207,6 @@ export class DashboardComponent implements OnInit {
         .subscribe({
           next: (dashboardData) => {
             this.updateCurrentStatsFromDashboard(dashboardData.currentMonth);
-            this.subscriptionProjections =
-              dashboardData.currentMonth.subscriptionProjections ?? null;
             this.updateChartsFromYearlyData(dashboardData.yearlyOverview || []);
             this.recentTransactions = dashboardData.recentTransactions || [];
             this.updateCategoryData(dashboardData.topCategories || []);
@@ -240,12 +219,9 @@ export class DashboardComponent implements OnInit {
               };
             }
 
-            // Update credit cards and card installments from backend (uses invoice due date logic)
+            // Update credit cards and invoices from backend (uses invoice due date logic)
             if (dashboardData.creditCards) {
               this.creditCards = dashboardData.creditCards;
-            }
-            if (dashboardData.cardInstallments) {
-              this.cardInstallments = dashboardData.cardInstallments;
             }
             if (dashboardData.invoices) {
               this.invoices = dashboardData.invoices;
@@ -256,7 +232,6 @@ export class DashboardComponent implements OnInit {
               this.expenseBreakdown = dashboardData.expenseBreakdown;
             }
 
-            this.loadCardTransactionsForPeriod(); // Load card transactions for display
             this.loading = false;
             this.loadError = null;
             this.loadBudgetGoals();
@@ -275,7 +250,6 @@ export class DashboardComponent implements OnInit {
         .subscribe({
           next: (monthlyData) => {
             this.updateCurrentStatsFromDashboard(monthlyData.stats);
-            this.subscriptionProjections = monthlyData.stats.subscriptionProjections ?? null;
             this.recentTransactions = monthlyData.recentTransactions || [];
             this.updateCategoryData(monthlyData.topCategories || []);
 
@@ -287,12 +261,9 @@ export class DashboardComponent implements OnInit {
               };
             }
 
-            // Update credit cards and card installments from backend (uses invoice due date logic)
+            // Update credit cards and invoices from backend (uses invoice due date logic)
             if (monthlyData.creditCards) {
               this.creditCards = monthlyData.creditCards;
-            }
-            if (monthlyData.cardInstallments) {
-              this.cardInstallments = monthlyData.cardInstallments;
             }
             if (monthlyData.invoices) {
               this.invoices = monthlyData.invoices;
@@ -305,7 +276,6 @@ export class DashboardComponent implements OnInit {
 
             // Load yearly trend for context
             this.loadYearlyTrend();
-            this.loadCardTransactionsForPeriod(); // Load card transactions for display
             this.loading = false;
             this.loadError = null;
             this.loadBudgetGoals();
@@ -377,38 +347,6 @@ export class DashboardComponent implements OnInit {
     });
   }
 
-  /**
-   * Loads card transactions for display in the dashboard.
-   * Uses the invoice that has its due date in the selected month.
-   * Note: creditCards and cardInstallments are loaded from the backend in loadDashboardData()
-   */
-  loadCardTransactionsForPeriod(): void {
-    // Use the new endpoint that fetches transactions by invoice due month
-    this.currentCardPeriod = `${this.selectedYear}-${String(this.selectedMonth).padStart(2, '0')}`;
-
-    // Load card transactions for invoices due in the selected month
-    this.cardTransactionService
-      .getByDueMonth(this.selectedYear, this.selectedMonth, undefined, true)
-      .pipe(catchError(() => of([])))
-      .subscribe({
-        next: (transactions) => {
-          this.cardTransactions = transactions || [];
-          this.validateActiveTabIndex();
-        },
-        error: (error) => {
-          console.error('Error loading card transactions:', error);
-        },
-      });
-  }
-
-  /**
-   * Refreshes all credit card related data.
-   * Credit card summaries and installments come from the backend with proper invoice due date logic.
-   */
-  loadCreditCardData(): void {
-    this.loadCardTransactionsForPeriod();
-  }
-
   setupChartOptions(): void {
     const documentStyle = getComputedStyle(document.documentElement);
     const textColor = documentStyle.getPropertyValue('--text-color');
@@ -474,13 +412,11 @@ export class DashboardComponent implements OnInit {
   onYearChange(): void {
     this.updateNavigationStatus();
     this.loadDashboardData();
-    this.loadCreditCardData();
   }
 
   onMonthChange(): void {
     this.updateNavigationStatus();
     this.loadDashboardData();
-    this.loadCreditCardData();
   }
 
   onProjectionToggle(): void {
@@ -502,7 +438,6 @@ export class DashboardComponent implements OnInit {
     }
     this.updateNavigationStatus();
     this.loadDashboardData();
-    this.loadCreditCardData();
   }
 
   navigateToNextMonth(): void {
@@ -514,7 +449,6 @@ export class DashboardComponent implements OnInit {
     }
     this.updateNavigationStatus();
     this.loadDashboardData();
-    this.loadCreditCardData();
   }
 
   navigateToCurrentMonth(): void {
@@ -523,7 +457,6 @@ export class DashboardComponent implements OnInit {
     this.selectedMonth = current.getMonth() + 1;
     this.updateNavigationStatus();
     this.loadDashboardData();
-    this.loadCreditCardData();
   }
 
   formatDate(date: string): string {
